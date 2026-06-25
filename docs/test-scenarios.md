@@ -704,3 +704,128 @@ Scope: Booking Management (Flow 4 — View, Cancel, Clear, Refund Eligibility)
 **Expected Results**: `Pagination` component renders with correct `currentPage` and `totalPages`; clicking next page updates URL `?page=N` and loads next page of bookings
 **Business Rule**: Pagination in `BookingsContent` driven by `pagination` from API response
 **Suggested Layer**: E2E / Component
+
+---
+
+## Negative — Booking Form UI Validation
+
+### TC-309: Booking form shows error when customer name is too short
+**Category**: Negative
+**Priority**: P1
+**Preconditions**: User is on an event detail page (`/events/:id`)
+**Steps**:
+1. Enter "A" (1 character) in the Full Name field (`#customerName`)
+2. Fill other fields with valid data
+3. Click "Confirm Booking"
+**Expected Results**: Validation error displayed under Full Name: "Name must be at least 2 chars"; form not submitted; no API call made
+**Business Rule**: `customerName.length < 2` fails client-side validation in `BookingForm`
+**Suggested Layer**: E2E / Component
+
+---
+
+### TC-310: Booking form shows error for invalid customer email
+**Category**: Negative
+**Priority**: P1
+**Preconditions**: User is on an event detail page
+**Steps**:
+1. Enter "notanemail" in the Email field (`#customer-email`)
+2. Fill other fields with valid data and click "Confirm Booking"
+**Expected Results**: Validation error under Email: "Enter a valid email"; no booking created
+**Business Rule**: Client-side regex `[^\s@]+@[^\s@]+\.[^\s@]+` in `BookingForm.validate()`
+**Suggested Layer**: E2E / Component
+
+---
+
+### TC-311: Booking form shows error for phone number with fewer than 10 digits
+**Category**: Negative
+**Priority**: P1
+**Preconditions**: User is on an event detail page
+**Steps**:
+1. Enter "12345" in the Phone Number field (`[placeholder="+91 98765 43210"]`)
+2. Fill other fields validly and click "Confirm Booking"
+**Expected Results**: Validation error under Phone Number: "Enter a valid 10-digit phone"; no booking created
+**Business Rule**: Client strips non-numeric chars then checks `length < 10` in `BookingForm.validate()`
+**Suggested Layer**: E2E / Component
+
+---
+
+## Edge Cases — Booking Form Stepper & Sold-Out State
+
+### TC-409: Quantity "−" button is disabled when quantity is at minimum (1)
+**Category**: Edge Case
+**Priority**: P1
+**Preconditions**: User is on an event detail page; default quantity is 1
+**Steps**:
+1. Observe the quantity stepper (default = 1)
+2. Attempt to click the "−" button
+**Expected Results**: "−" button is `disabled`; quantity stays at 1; `#ticket-count` shows "1"
+**Business Rule**: `form.quantity <= 1` → `disabled` prop on decrement button in `BookingForm`
+**Suggested Layer**: E2E / Component
+
+---
+
+### TC-410: Quantity "+" button is disabled when quantity reaches available seat cap
+**Category**: Edge Case
+**Priority**: P1
+**Preconditions**: User is on an event with only 3 available personal seats
+**Steps**:
+1. Click "+" button 3 times to reach quantity = 3
+2. Attempt to click "+" again
+**Expected Results**: "+" button becomes `disabled` at quantity = min(10, availableSeats); `#ticket-count` shows "3"
+**Business Rule**: `maxQty = Math.min(10, event.availableSeats)`; `form.quantity >= maxQty` → `disabled` on increment button
+**Suggested Layer**: E2E / Component
+
+---
+
+### TC-411: Sold-out event — "Confirm Booking" shows "Sold Out" and is disabled
+**Category**: Edge Case
+**Priority**: P0
+**Preconditions**: User navigates to `/events/:id` for an event with `availableSeats === 0`
+**Steps**:
+1. Navigate to the event detail page
+2. Observe the booking panel
+**Expected Results**: `#confirm-booking` button shows text "Sold Out" and has `disabled` attribute; form cannot be submitted
+**Business Rule**: `soldOut = event.availableSeats === 0`; disables submit button in `BookingForm`
+**Suggested Layer**: E2E
+
+---
+
+## UI State — Booking Form & Confirmation
+
+### TC-511: "Confirm Booking" button shows loading state while request is pending
+**Category**: UI State
+**Priority**: P1
+**Preconditions**: User has a valid booking form filled out
+**Steps**:
+1. Click "Confirm Booking"
+2. Observe the button during the API call (before response)
+**Expected Results**: Button enters loading state (`isPending = true`); button is disabled during the request to prevent double-submit
+**Business Rule**: `isPending` from `useCreateBooking` hook drives `loading` prop on button
+**Suggested Layer**: E2E / Component
+
+---
+
+### TC-512: Booking confirmation card shows all booking details after successful creation
+**Category**: UI State
+**Priority**: P0
+**Preconditions**: User has just submitted a valid booking form
+**Steps**:
+1. Fill booking form and click "Confirm Booking"
+2. Observe the confirmation card that replaces the form
+**Expected Results**: Confirmation card shows: booking reference (`.booking-ref`), customer name, ticket quantity, total price; "View My Bookings" link and "Browse More Events" link are present
+**Business Rule**: `BookingConfirmation` component renders when `confirmed` state is set in `BookingForm`
+**Suggested Layer**: E2E
+
+---
+
+### TC-513: Cancel booking from the bookings list (card) — dialog and success toast
+**Category**: UI State
+**Priority**: P0
+**Preconditions**: User is on `/bookings` with at least one confirmed booking
+**Steps**:
+1. Click "Cancel Booking" on a booking card (`#cancel-booking-btn`)
+2. Observe the dialog
+3. Click "Yes, cancel it" (`#confirm-dialog-yes`)
+**Expected Results**: `ConfirmDialog` modal appears with booking ref in description; on confirm, toast "Booking cancelled successfully" appears; booking card is removed from the list
+**Business Rule**: `BookingCard` uses `ConfirmDialog` with `onConfirm → useCancelBooking`; Cancel button only visible for `status === "confirmed"` bookings
+**Suggested Layer**: E2E

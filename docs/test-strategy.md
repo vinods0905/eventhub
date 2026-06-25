@@ -1,7 +1,7 @@
 # EventHub — Booking Management Test Strategy
 
-Generated: 2026-03-06
-Input: `docs/test-scenarios.md` (53 scenarios, TC-001 to TC-510)
+Generated: 2026-06-24
+Input: `docs/test-scenarios.md` (62 scenarios, TC-001 to TC-513)
 
 ---
 
@@ -11,11 +11,11 @@ Input: `docs/test-scenarios.md` (53 scenarios, TC-001 to TC-510)
 |---|---|---|---|
 | **Unit** | 5 | Pure functions with no I/O (`randomRef`, `generateUniqueRef`, price calc) | < 1s total |
 | **API / Integration** | 22 | Backend contract, auth enforcement, business rule execution, DB state | 10–30s total |
-| **Component** | 14 | Client-side UI states, conditional rendering, mocked API responses | 5–15s total |
-| **E2E** | 12 | Critical user journeys, multi-page flows, cross-session security | 2–5 min total |
-| **Total** | **53** | | |
+| **Component** | 22 | Client-side UI states, form validation, conditional rendering, mocked API responses | 10–20s total |
+| **E2E** | 13 | Critical user journeys, multi-page flows, cross-session security | 2–5 min total |
+| **Total** | **62** | | |
 
-**Pyramid shape**: Unit (5) → API (22) → Component (14) → E2E (12) ✓
+**Pyramid shape**: Unit (5) → API (22) → Component (22) → E2E (13) ✓
 
 > **Note on multi-layer coverage**: TC-102 (booking ref prefix) and TC-106 (price calculation) are intentionally tested at Unit + API for defense-in-depth. The E2E layer confirms only the critical happy path end-to-end.
 
@@ -106,6 +106,18 @@ _Criteria: Single component renders correctly for a given prop or mocked state. 
 | TC-502 | Full-screen spinner while loading | `isLoading = true` (mock) | `Spinner size="lg"` visible |
 | TC-300 | "Booking not found" renders on 404 | `isError = true`, `error.status = 404` | EmptyState title = "Booking not found" |
 
+#### Booking Form — `BookingForm` component (`events/[id]/page.tsx:69`)
+| TC | Title | Input | Assertion |
+|---|---|---|---|
+| TC-309 | Name < 2 chars shows validation error | Enter "A" in `#customerName`, submit | Error text "Name must be at least 2 chars" shown under field |
+| TC-310 | Invalid email format shows validation error | Enter "notanemail" in `#customer-email`, submit | Error text "Enter a valid email" shown under field |
+| TC-311 | Phone < 10 digits shows validation error | Enter "12345" in phone field, submit | Error text "Enter a valid 10-digit phone" shown |
+| TC-409 | "−" stepper button disabled at quantity = 1 | Default state (quantity=1) | "−" button has `disabled` attribute; `#ticket-count` = "1" |
+| TC-410 | "+" stepper button disabled at `min(10, availableSeats)` | Mock event with 3 seats; increment 3× | "+" button has `disabled` at quantity=3; can't go higher |
+| TC-411 | Sold-out event disables Confirm Booking | Mock `event.availableSeats = 0` | `#confirm-booking` shows "Sold Out", has `disabled` attribute |
+| TC-511 | Confirm Booking shows loading state during API call | Submit valid form; intercept request | Button in loading state (`isPending = true`); disabled to prevent double-submit |
+| TC-512 | Confirmation card shows all booking details | Mock `useCreateBooking` resolves with booking data | `.booking-ref`, customer name, quantity, total price visible; "View My Bookings" and "Browse More Events" links present |
+
 ---
 
 ### E2E Tests
@@ -145,6 +157,7 @@ _Criteria: Multi-page user journey, full-stack data flow, cross-session security
 | TC-504 | Dismiss cancel dialog — booking NOT cancelled | Same as TC-503; must verify no API call was made after dismiss |
 | TC-505 | Breadcrumb shows booking ref | Part of TC-002; verify `booking.bookingRef` rendered in breadcrumb nav |
 | TC-506 | Cancel success — toast + redirect to `/bookings` | Validates `onSuccess` callback: toast visible + `router.push('/bookings')` |
+| TC-513 | Cancel from bookings list — dialog, toast, card removed | `BookingCard` cancel triggers `ConfirmDialog`; real booking needed; card removal from live list |
 
 ---
 
@@ -225,6 +238,7 @@ These anti-patterns were identified from the suggested layers in `test-scenarios
 | Testing FIFO pruning at E2E (requires 9+ bookings pre-seeded) | TC-100, TC-101 | API test: use direct `POST /api/bookings` calls to set up state precisely |
 | Testing "Booking not found" by navigating to `/bookings/99999` at E2E | TC-300 | Component test: mock `isError=true` with `error.status=404` via route interception |
 | Testing auth 401 responses by manipulating UI session at E2E | TC-203, TC-204, TC-205 | API test: send requests without `Authorization` header, assert 401 |
+| Testing client-side form validation (name, email, phone) at E2E | TC-309, TC-310, TC-311 | Component test: render `<BookingForm />` with mock event, submit invalid data, assert inline error messages — no login or navigation needed |
 | No E2E coverage for the cancel booking flow | — | TC-003 and TC-506 must have E2E — cancellation is a destructive action visible to users |
 
 ---
@@ -239,9 +253,11 @@ Critical rules covered at multiple layers for maximum confidence:
 | Price = price × quantity | TC-106 | TC-106 | — | TC-006 (implicit) |
 | Refund: qty=1 eligible, qty>1 not eligible | — | — | TC-103, TC-104, TC-404 | — |
 | Cross-user access denied | — | TC-201 | — | TC-200, TC-509 |
-| Cancel booking — data deleted, redirect shown | — | TC-307 | — | TC-003, TC-506 |
+| Cancel booking — data deleted, redirect shown | — | TC-307 | — | TC-003, TC-506, TC-513 |
 | FIFO pruning at 9 bookings | — | TC-100, TC-101, TC-400, TC-401 | — | — |
 | Auth required (401 on all endpoints) | — | TC-203, TC-204, TC-205 | — | — |
+| Form validation (name/email/phone/qty) | — | TC-304–306 | TC-309–311 | — |
+| Quantity stepper constraints + sold-out state | — | — | TC-409, TC-410, TC-411 | — |
 
 ---
 
@@ -261,8 +277,10 @@ Ship in this order — each tier unblocks the next:
 - `TC-103, TC-104, TC-105` (refund eligibility — Component)
 - `TC-203, TC-204, TC-205` (auth enforcement — API)
 - `TC-304, TC-305, TC-306` (validation — API)
+- `TC-309, TC-310, TC-311` (form validation UI — Component)
+- `TC-409, TC-410, TC-411` (stepper + sold-out — Component)
 - `TC-500, TC-501, TC-308` (UI states — Component)
-- `TC-503, TC-506` (cancel dialog + success — E2E)
+- `TC-503, TC-506, TC-513` (cancel dialog + success — E2E)
 
 **Tier 3 — P2, run nightly or pre-release**
 - `TC-405, TC-408` (edge cases — Unit)

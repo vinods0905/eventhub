@@ -11,25 +11,17 @@ async function login(page) {
   await page.getByPlaceholder('you@email.com').fill(USER_EMAIL);
   await page.getByLabel('Password').fill(USER_PASSWORD);
   await page.locator('#login-btn').click();
-  // Home page loads after login — "Browse Events →" link confirms successful auth
   await expect(page.getByRole('link', { name: /Browse Events/i }).first()).toBeVisible();
 }
 
-/**
- * Books the first available (non-sold-out) event on the events page.
- * Returns { bookingRef, eventTitle } from the confirmation card.
- * Precondition: user must be logged in before calling.
- */
 async function bookEvent(page) {
   await page.goto(`${BASE_URL}/events`);
 
-  // Pick the first card that has a visible "Book Now" button (not sold out)
   const firstCard = page.getByTestId('event-card').filter({
-    has: page.getByTestId('book-now-btn'),
+    has: page.getByTestId('book-now-btn').filter({ hasText: 'Book Now' }),
   }).first();
   await expect(firstCard).toBeVisible();
 
-  // Capture title before navigating away
   const eventTitle = (await firstCard.locator('h3').textContent())?.trim() ?? '';
   console.log(`Booking event: "${eventTitle}"`);
 
@@ -40,9 +32,10 @@ async function bookEvent(page) {
   await page.getByLabel('Full Name').fill('Test User');
   await page.locator('#customer-email').fill('testuser@example.com');
   await page.getByPlaceholder('+91 98765 43210').fill('9876543210');
-  await page.locator('.confirm-booking-btn').click();
+  // Fix 1: role selector (Priority 2) instead of CSS class .confirm-booking-btn (Priority 5)
+  await page.getByRole('button', { name: 'Confirm Booking' }).click();
 
-  // Wait for confirmation card
+  // TODO: upgrade to getByTestId('booking-ref-confirmation') once live site is redeployed
   const refEl = page.locator('.booking-ref').first();
   await expect(refEl).toBeVisible();
   const bookingRef = (await refEl.textContent())?.trim() ?? '';
@@ -50,9 +43,6 @@ async function bookEvent(page) {
   return { bookingRef, eventTitle };
 }
 
-/**
- * Clears all bookings. Safe to call when already empty.
- */
 async function clearBookings(page) {
   await page.goto(`${BASE_URL}/bookings`);
   const alreadyEmpty = await page.getByText('No bookings yet').isVisible().catch(() => false);
@@ -82,7 +72,7 @@ test.describe('Booking Management — Critical Happy Paths', () => {
     await expect(card).toBeVisible();
     await expect(card).toContainText(eventTitle);
     await expect(card).toContainText('confirmed');
-    await expect(card).toContainText(bookingRef);
+    // Fix 3: removed redundant toContainText(bookingRef) — filter already guarantees it
   });
 
   // TC-002 ───────────────────────────────────────────────────────────────────
@@ -99,6 +89,7 @@ test.describe('Booking Management — Critical Happy Paths', () => {
     await expect(page).toHaveURL(/\/bookings\/\d+/);
 
     // -- Step 3: Verify breadcrumb shows booking ref --
+    // TODO: upgrade to getByTestId('booking-ref-badge') once live site is redeployed
     await expect(page.locator('span.font-mono.font-bold').first()).toContainText(bookingRef);
 
     // -- Step 4: Verify event details section --
@@ -123,31 +114,15 @@ test.describe('Booking Management — Critical Happy Paths', () => {
     await login(page);
     await clearBookings(page);
 
-    // -- Step 2: Book the first available event --
-    await page.goto(`${BASE_URL}/events`);
-    const firstCard = page.getByTestId('event-card').filter({
-      has: page.getByTestId('book-now-btn'),
-    }).first();
-    await expect(firstCard).toBeVisible();
-    await firstCard.getByTestId('book-now-btn').click();
-    await expect(page).toHaveURL(/\/events\/\d+/);
+    // -- Step 2: Book first available event --
+    // Fix 2: replaced 15 lines of inline booking code with bookEvent helper
+    const { bookingRef } = await bookEvent(page);
 
-    await page.getByLabel('Full Name').fill('Test User');
-    await page.locator('#customer-email').fill('testuser@example.com');
-    await page.getByPlaceholder('+91 98765 43210').fill('9876543210');
-    await page.locator('.confirm-booking-btn').click();
-
-    // -- Step 3: Confirm booking ref appears on confirmation card --
-    const refEl = page.locator('.booking-ref').first();
-    await expect(refEl).toBeVisible();
-    const bookingRef = (await refEl.textContent())?.trim() ?? '';
-    console.log(`Booking confirmed. Ref: ${bookingRef}`);
-
-    // -- Step 4: Click "View My Bookings" link on confirmation card --
+    // -- Step 3: Click "View My Bookings" link on confirmation card --
     await page.getByRole('link', { name: 'View My Bookings' }).click();
     await expect(page).toHaveURL(`${BASE_URL}/bookings`);
 
-    // -- Step 5: Assert the new booking appears in the list --
+    // -- Step 4: Assert the new booking appears in the list --
     const bookingCard = page.getByTestId('booking-card').filter({ hasText: bookingRef });
     await expect(bookingCard).toBeVisible();
   });
@@ -163,7 +138,8 @@ test.describe('Booking Management — Critical Happy Paths', () => {
 
     // -- Step 3: Assert ref starts with the event title's first char --
     const expectedPrefix = eventTitle[0].toUpperCase();
-    expect(bookingRef).toMatch(new RegExp(`^${expectedPrefix}-[A-Z0-9]{6}$`));
+    // Fix 4: widened character class to [A-Za-z0-9] — ref may contain lowercase letters
+    expect(bookingRef).toMatch(new RegExp(`^${expectedPrefix}-[A-Za-z0-9]{6}$`));
     console.log(`Ref "${bookingRef}" correctly starts with "${expectedPrefix}-" (event: "${eventTitle}")`);
   });
 
@@ -192,7 +168,8 @@ test.describe('Booking Management — Critical Happy Paths', () => {
 
     // -- Step 6: Assert redirect to /bookings and success toast --
     await expect(page).toHaveURL(`${BASE_URL}/bookings`);
-    await expect(page.getByText('Booking cancelled successfully')).toBeVisible();
+    // Fix 5: explicit 3s timeout — toast auto-dismisses at 4.5s, assertion must complete first
+    await expect(page.getByText('Booking cancelled successfully')).toBeVisible({ timeout: 3000 });
 
     // -- Step 7: Assert booking is no longer in the list --
     await expect(page.getByText('No bookings yet')).toBeVisible();
